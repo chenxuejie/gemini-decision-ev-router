@@ -1,6 +1,6 @@
 # Vertex AI Decisions API — EV Cockpit Hybrid Voice Intent Router
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/cloud-gtm/gemini-decision-ev-router/blob/main/gemini_decision_ev_router.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/chenxuejie/gemini-decision-ev-router/blob/main/gemini_decision_ev_router.ipynb)
 
 A lightweight, production-oriented **Colab / Jupyter Notebook** (plus standalone CLI) showing how to use **Vertex AI Gemini Decisions API (`gemini-decision-exp`)** as a **zero-output-token, calibrated System-1 router** in front of **Google Maps Places API (New)** and **`gemini-3.5-flash-lite` + Grounding with Google Maps**.
 
