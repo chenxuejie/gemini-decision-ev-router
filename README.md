@@ -1,6 +1,8 @@
 # Vertex AI Decisions API — EV Cockpit Hybrid Voice Intent Router
 
-A lightweight, production-oriented reference implementation showing how to use **Vertex AI Gemini Decisions API (`gemini-decision-exp`)** as a **zero-output-token, calibrated System-1 router** in front of **Google Maps Places API (New)** and **`gemini-3.5-flash-lite` + Grounding with Google Maps**.
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/cloud-gtm/gemini-decision-ev-router/blob/main/gemini_decision_ev_router.ipynb)
+
+A lightweight, production-oriented **Colab / Jupyter Notebook** (plus standalone CLI) showing how to use **Vertex AI Gemini Decisions API (`gemini-decision-exp`)** as a **zero-output-token, calibrated System-1 router** in front of **Google Maps Places API (New)** and **`gemini-3.5-flash-lite` + Grounding with Google Maps**.
 
 ---
 
@@ -73,7 +75,8 @@ python3 router.py --benchmark
 
 ## Project Structure
 
-- `router.py` — Standalone Vertex AI router & end-to-end benchmark CLI (`gemini-decision-exp` + Places API New + `gemini-3.5-flash-lite`).
+- **`gemini_decision_ev_router.ipynb`** — Primary interactive Colab / Jupyter notebook (self-contained, zero pip installs) covering auth, single-pass Decisions API routing, calibrated threshold gating, interactive testing, and the 6-case EV benchmark.
+- `router.py` — Optional standalone CLI script with the same logic (`--query`, `--benchmark`, `--route-only`).
 - `sample_cases.json` — 6 European EV cockpit voice test utterances across all 4 routing channels.
 - `.env.example` — Configuration reference for GCP project(s), model IDs, and confidence/applicability thresholds.
 
