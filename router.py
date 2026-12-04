@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""EV Cockpit Hybrid Voice Intent Router using Gemini Decisions API.
+"""EV Cockpit Hybrid Voice Intent Router using Vertex AI Gemini Decisions API.
 
 Routes in-vehicle voice utterances in a single zero-output-token forward pass
-(`gemini-decision-exp` on Vertex AI or `gemini-decision-1` on Google AI Studio)
-to the optimal downstream channel:
+(`gemini-decision-exp` on Vertex AI) to the optimal downstream channel:
   1. places_ev_charging    -> Google Maps Places API (New) Enterprise EV
   2. places_direct_nav     -> Google Maps Places API (New) Pro
-  3. gemini_maps_grounding -> Gemini Flash-Lite + Grounding with Google Maps
-  4. gemini_no_grounding   -> Gemini Flash-Lite (tools=[], zero grounding cost)
+  3. gemini_maps_grounding -> gemini-3.5-flash-lite + Grounding with Google Maps
+  4. gemini_no_grounding   -> gemini-3.5-flash-lite (tools=[], zero grounding cost)
 
 Standard library only (Python 3.10+); no third-party dependencies required.
 """
@@ -26,15 +25,11 @@ from pathlib import Path
 from typing import Any
 
 # --- Configuration (via environment variables) -------------------------------
-DECISION_BACKEND = os.getenv("DECISION_BACKEND", "vertex").strip().lower()  # "vertex" | "aistudio"
 GOOGLE_CLOUD_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+DOWNSTREAM_CLOUD_PROJECT = os.getenv("DOWNSTREAM_CLOUD_PROJECT", "").strip() or GOOGLE_CLOUD_PROJECT
 
-DECISION_MODEL = os.getenv(
-    "DECISION_MODEL",
-    "gemini-decision-exp" if DECISION_BACKEND == "vertex" else "gemini-decision-1",
-)
-DOWNSTREAM_MODEL = os.getenv("DOWNSTREAM_MODEL", "gemini-2.5-flash-lite")
+DECISION_MODEL = os.getenv("DECISION_MODEL", "gemini-decision-exp")
+DOWNSTREAM_MODEL = os.getenv("DOWNSTREAM_MODEL", "gemini-3.5-flash-lite")
 
 CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.80"))
 APPLICABILITY_THRESHOLD = float(os.getenv("APPLICABILITY_THRESHOLD", "0.70"))
@@ -43,7 +38,7 @@ _CACHED_TOKEN: str | None = None
 
 
 def get_gcp_access_token() -> str:
-    """Fetch an OAuth2 access token from ADC or active gcloud account."""
+    """Fetch an OAuth2 access token from ADC or active gcloud account (non-interactive)."""
     global _CACHED_TOKEN
     if _CACHED_TOKEN:
         return _CACHED_TOKEN
@@ -52,18 +47,24 @@ def get_gcp_access_token() -> str:
         _CACHED_TOKEN = env_token
         return _CACHED_TOKEN
     for cmd in (
-        ["gcloud", "auth", "print-access-token"],
         ["gcloud", "auth", "application-default", "print-access-token"],
+        ["gcloud", "auth", "print-access-token"],
     ):
         try:
-            tok = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode().strip()
+            tok = subprocess.check_output(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            ).decode().strip()
             if tok:
                 _CACHED_TOKEN = tok
                 return _CACHED_TOKEN
         except Exception:
             continue
     raise RuntimeError(
-        "Unable to obtain GCP access token. Run `gcloud auth login` or set GOOGLE_CLOUD_ACCESS_TOKEN."
+        "Unable to obtain GCP access token. Run `gcloud auth application-default login` "
+        "or set GOOGLE_CLOUD_ACCESS_TOKEN."
     )
 
 
@@ -144,21 +145,15 @@ def build_decision_payload(utterance: str, model: str) -> dict[str, Any]:
 
 
 def call_decision_api(utterance: str) -> tuple[int, float, dict[str, Any]]:
-    """Invoke Vertex AI or Google AI Studio Decisions API."""
+    """Invoke Vertex AI Decisions API (`gemini-decision-exp`, global)."""
+    if not GOOGLE_CLOUD_PROJECT:
+        raise RuntimeError("GOOGLE_CLOUD_PROJECT is required to call Vertex AI Decisions API.")
     payload = build_decision_payload(utterance, DECISION_MODEL)
-    if DECISION_BACKEND == "aistudio":
-        if not GEMINI_API_KEY:
-            raise RuntimeError("GEMINI_API_KEY is required when DECISION_BACKEND=aistudio.")
-        url = "https://generativelanguage.googleapis.com/v1beta/decisions"
-        headers = {"x-goog-api-key": GEMINI_API_KEY}
-    else:
-        if not GOOGLE_CLOUD_PROJECT:
-            raise RuntimeError("GOOGLE_CLOUD_PROJECT is required when DECISION_BACKEND=vertex.")
-        url = (
-            f"https://aiplatform.googleapis.com/v1beta1/projects/{GOOGLE_CLOUD_PROJECT}"
-            f"/locations/global/decisions"
-        )
-        headers = {"Authorization": f"Bearer {get_gcp_access_token()}"}
+    url = (
+        f"https://aiplatform.googleapis.com/v1beta1/projects/{GOOGLE_CLOUD_PROJECT}"
+        f"/locations/global/decisions"
+    )
+    headers = {"Authorization": f"Bearer {get_gcp_access_token()}"}
     return post_json(url, payload, headers)
 
 
@@ -199,10 +194,14 @@ def apply_threshold_gate(decision_response: dict[str, Any]) -> dict[str, Any]:
 
 def execute_downstream(route: str, utterance: str, places_query: str, lat: float, lng: float) -> dict[str, Any]:
     """Execute the selected downstream channel on Google Cloud / Maps Platform."""
-    if not GOOGLE_CLOUD_PROJECT:
-        raise RuntimeError("GOOGLE_CLOUD_PROJECT is required for downstream execution (or pass --route-only).")
+    exec_project = DOWNSTREAM_CLOUD_PROJECT or GOOGLE_CLOUD_PROJECT
+    if not exec_project:
+        raise RuntimeError(
+            "GOOGLE_CLOUD_PROJECT (or DOWNSTREAM_CLOUD_PROJECT) is required for downstream execution "
+            "(or pass --route-only)."
+        )
     token = get_gcp_access_token()
-    base_headers = {"Authorization": f"Bearer {token}", "X-Goog-User-Project": GOOGLE_CLOUD_PROJECT}
+    base_headers = {"Authorization": f"Bearer {token}", "X-Goog-User-Project": exec_project}
 
     if route in ("places_ev_charging", "places_direct_nav"):
         field_mask = (
@@ -231,7 +230,7 @@ def execute_downstream(route: str, utterance: str, places_query: str, lat: float
         }
 
     url = (
-        f"https://aiplatform.googleapis.com/v1/projects/{GOOGLE_CLOUD_PROJECT}"
+        f"https://aiplatform.googleapis.com/v1/projects/{exec_project}"
         f"/locations/global/publishers/google/models/{DOWNSTREAM_MODEL}:generateContent"
     )
     if route == "gemini_maps_grounding":
@@ -242,6 +241,7 @@ def execute_downstream(route: str, utterance: str, places_query: str, lat: float
             "contents": [{"role": "user", "parts": [{"text": utterance}]}],
             "tools": [{"googleMaps": {}}],
             "toolConfig": {"retrievalConfig": {"latLng": {"latitude": lat, "longitude": lng}}},
+            "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}},
         }
         backend_name = f"{DOWNSTREAM_MODEL} + Grounding with Google Maps"
     else:
@@ -250,6 +250,7 @@ def execute_downstream(route: str, utterance: str, places_query: str, lat: float
                 "parts": [{"text": "You are an EV in-vehicle voice assistant. Answer concisely for TTS playback without web or map search."}]
             },
             "contents": [{"role": "user", "parts": [{"text": utterance}]}],
+            "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}},
         }
         backend_name = f"{DOWNSTREAM_MODEL} (No Grounding)"
 
@@ -265,7 +266,7 @@ def execute_downstream(route: str, utterance: str, places_query: str, lat: float
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Gemini Decisions API EV Cockpit Hybrid Router")
+    parser = argparse.ArgumentParser(description="Vertex AI Gemini Decisions API EV Cockpit Hybrid Router")
     parser.add_argument("--query", type=str, help="Route a single custom utterance")
     parser.add_argument("--lat", type=float, default=48.1351, help="Vehicle latitude (default: Munich)")
     parser.add_argument("--lng", type=float, default=11.5820, help="Vehicle longitude (default: Munich)")
@@ -312,6 +313,10 @@ def main() -> int:
             hits += int(is_hit)
             hit_str = f" hit={is_hit}"
 
+        gate_note = ""
+        if decision["gate_reason"] != "direct_high_confidence":
+            gate_note = f" [{decision['gate_reason']}]"
+
         downstream = None
         if not args.route_only:
             lat, lng = c["lat_lng"]
@@ -321,7 +326,7 @@ def main() -> int:
 
         print(
             f"[{c['id']:22s}] dec={dec_ms:5.1f}ms (in={decision['input_tokens']}, out={decision['output_tokens']}) "
-            f"-> {decision['final_route']:22s} (conf={decision['confidence']:.4f}, app={decision['applicability']:.4f}{hit_str})"
+            f"-> {decision['final_route']:22s} (conf={decision['confidence']:.4f}, app={decision['applicability']:.4f}{hit_str}){gate_note}"
         )
         if downstream:
             print(f"    downstream: {downstream['backend']} | status={downstream['status']} | {downstream['latency_ms']}ms")
