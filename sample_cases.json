@@ -1,0 +1,44 @@
+[
+  {
+    "id": "Q1_EV_Charging",
+    "expected": "places_ev_charging",
+    "utterance": "My battery is down to 20%. Find IONITY or EnBW 150kW+ fast charging stations near Munich with available stalls.",
+    "places_query": "IONITY EnBW EV fast charging station Munich",
+    "lat_lng": [48.1351, 11.5820]
+  },
+  {
+    "id": "Q2_Direct_Nav_Airport",
+    "expected": "places_direct_nav",
+    "utterance": "Navigate to Munich Airport Terminal 2.",
+    "places_query": "Munich Airport Terminal 2",
+    "lat_lng": [48.1351, 11.5820]
+  },
+  {
+    "id": "Q3_Direct_Nav_Parking",
+    "expected": "places_direct_nav",
+    "utterance": "Give me the exact address and coordinates of Frankfurt Central Station South Entrance Parking.",
+    "places_query": "Frankfurt Hauptbahnhof South Parking",
+    "lat_lng": [50.1072, 8.6638]
+  },
+  {
+    "id": "Q4_Semantic_Dining",
+    "expected": "gemini_maps_grounding",
+    "utterance": "Recommend two Italian restaurants near Munich rated above 4.3 with easy parking that are great for kids, and explain why.",
+    "places_query": "family friendly Italian restaurant Munich",
+    "lat_lng": [48.1351, 11.5820]
+  },
+  {
+    "id": "Q5_Semantic_Scenic_Cafe",
+    "expected": "gemini_maps_grounding",
+    "utterance": "Are there any scenic, well-reviewed lakeside cafes along the way where we can stop for 30 minutes?",
+    "places_query": "scenic lake cafe near Munich",
+    "lat_lng": [48.0000, 11.3400]
+  },
+  {
+    "id": "Q6_Followup_No_Search",
+    "expected": "gemini_no_grounding",
+    "utterance": "How much should I usually tip at an Italian restaurant in Germany? Also set the passenger AC to 22 degrees.",
+    "places_query": "",
+    "lat_lng": [48.1351, 11.5820]
+  }
+]
